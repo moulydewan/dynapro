@@ -16,3 +16,9 @@ with open(osp.join(current_dir, 'dynapro_assistant.txt'), 'r') as f:
 
 with open(osp.join(current_dir, 'generic_proact.txt'), 'r') as f:
     GENERIC_PROACT_PROMPT = f.read()
+
+with open(osp.join(current_dir, 'extract_multiturn_completion.txt'), 'r') as f:
+    EXTRACT_MULTITURN_COMPLETION_PROMPT = f.read()
+
+with open(osp.join(current_dir, 'dynapro_system_prompt.txt'), 'r') as f:
+    SYSTEM_PROMPT = f.read()
