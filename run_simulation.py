@@ -2,6 +2,10 @@
 import json
 import os
 import logging
+
+from dotenv import load_dotenv
+load_dotenv(".env")   # AWS_BEARER_TOKEN_BEDROCK for sandbox Bedrock
+
 from data import datasets_info
 from simulation.simulate import ChatSessionSimulator
 
@@ -22,18 +26,29 @@ logger = logging.getLogger(__name__)
 #   'generic_proact'→ proactive prompt only, no tracker (ablation)
 #   'dynapro'       → full system (tracker + intent state injected)
 
-DATASET_NAME = 'math_hard'
+DATASET_NAME = os.environ.get("DATASET", "medium")
+
+# DATASET_NAME = 'medium'
 METHOD       = 'dynapro'
 USE_TRACKER  = METHOD == 'dynapro' #tracker only runs for dynapro not fore others
 
-USER_MODEL_ID      = 'us.anthropic.claude-haiku-4-5-20251001-v1:0'
-ASSISTANT_MODEL_ID = 'us.anthropic.claude-sonnet-4-5-20250929-v1:0'
+# ── Models ──
+# user      → Llama-3.3-70B on Bedrock (converse API)
+# assistant → Qwen3.5-27B on erelas (vLLM, via ssh tunnel on localhost:8000)
+# tracker   → GPT-OSS 120B on Bedrock (hardcoded in tracker.py, uses REGION)
+USER_MODEL_ID      = 'zai.glm-5'
+ASSISTANT_MODEL_ID = 'Qwen/Qwen3.5-27B-GPTQ-Int4'
 REGION             = 'us-east-1'
-MAX_NEW_TURNS      = 6
+
+MAX_NEW_TURNS      = 14
 NUM_SAMPLES        = 1
-NUM_ARTICLES       = 10
+NUM_ARTICLES       = 10                   # test with one first
 OUTPUT_DIR         = 'output/simulations'
-OUTPUT_FILE        = os.path.join(OUTPUT_DIR, f'{DATASET_NAME}_{METHOD}_tracker_final.json')
+OUTPUT_FILE        = os.path.join(OUTPUT_DIR, f'{DATASET_NAME}_{METHOD}_qwen27b_glm_v9.json')
+
+# ── Previous Bedrock config ──
+# USER_MODEL_ID      = 'us.anthropic.claude-haiku-4-5-20251001-v1:0'
+# ASSISTANT_MODEL_ID = 'us.anthropic.claude-sonnet-4-5-20250929-v1:0'
 
 # ── Step 1: Load dataset ───────────────────────────────────────────────────────
 logger.info(f"Loading {DATASET_NAME} dataset... [method={METHOD}, tracker={USE_TRACKER}]")
@@ -61,10 +76,10 @@ for idx in range(NUM_ARTICLES):
             single_turn_prompt=single_turn_prompt,
             chat_history=[],
             user_generation_kwargs={"model": USER_MODEL_ID},
-            assistant_generation_kwargs={"model": ASSISTANT_MODEL_ID, "temperature": 0.9},
+            assistant_generation_kwargs={"model": ASSISTANT_MODEL_ID, "temperature": 0.9, "max_tokens": 4096},
             num_samples=NUM_SAMPLES,
             max_new_turns=MAX_NEW_TURNS,
-            proact_prompt_ratio=1.0,
+            dynapro_prompt_ratio=1.0,
             method=METHOD,
             use_tracker=USE_TRACKER,
             region=REGION,
@@ -74,24 +89,28 @@ for idx in range(NUM_ARTICLES):
         # ── Unpack session ─────────────────────────────────────────────────
         session = sessions[0]
 
-        if USE_TRACKER and isinstance(session, dict):
-            # dynapro: session is {"conversation": [...], "intent_states": [...]}
+        if isinstance(session, dict):
+            # session is always {"conversation": [...], "intent_states": [...], "turn_stats": [...]}
             conversation  = session["conversation"]
             intent_states = session["intent_states"]
+            turn_stats    = session["turn_stats"]
         else:
-            # none / proact / generic_proact: session is a plain list
             conversation  = session
             intent_states = []
+            turn_stats    = []
 
         data_list.append({
             "conv_id":                idx + 1,
             "method":                 METHOD,
+            "user_model":             USER_MODEL_ID,
+            "assistant_model":        ASSISTANT_MODEL_ID,
             "task_desc":              task_desc,
             "single_turn_prompt":     single_turn_prompt,
             "single_turn_completion": single_turn_completion,
             "single_turn_metadata":   single_turn_metadata,
             "conversation":           conversation,
             "intent_states":          intent_states,
+            "turn_stats":             turn_stats,
         })
 
         with open(OUTPUT_FILE, "w", encoding="utf-8") as f:
